@@ -1,0 +1,17 @@
+<!doctype html><html lang=zh-CN><head><meta charset=utf-8><title>MP4 直链时长</title></head><body><p>播放器报出的时长要盖掉按分片数凑出来的数。</p>
+<script>localStorage.removeItem('mms.queue.v1');localStorage.removeItem('mms.settings.v1');</script>
+<script src="../media-sniffer.user.js"></script>
+<script>
+setTimeout(function () {
+  var T = window.__MMS_TEST__;
+  T.set({ minDuration: 0 });
+  T.inject([{ url: 'https://video.twimg.com/tweet_video/HY3UB3SbkAAs7yW.mp4', kind: 'file', duration: 5691.7, segments: 1897 }]);
+  var before = T.dump()[0].duration;
+  T.adopt('https://video.twimg.com/tweet_video/HY3UB3SbkAAs7yW.mp4', 74.5);
+  var after = T.stored()[0].duration;
+  var pre = document.createElement('pre');
+  pre.id = 'mms-report';
+  pre.textContent = 'REPORT ' + JSON.stringify({ ok: true, before: before, after: after });
+  document.body.appendChild(pre);
+}, 350);
+</script></body></html>

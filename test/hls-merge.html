@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MMS HLS merge smoke</title>
+</head>
+<body>
+<h1>HLS 合并冒烟</h1>
+<p>master.m3u8 有两档：high 用 AES-128 加密，low 明文。脚本应当解析出 2 档，选最高档拉 4 个分片、解密、按顺序合并。</p>
+<script>
+try {
+  if (/[?&]fresh=1/.test(location.search)) {
+    localStorage.removeItem('mms.queue.v1');
+    localStorage.removeItem('mms.settings.v1');
+  }
+} catch (e) {}
+</script>
+<script src="../media-sniffer.user.js"></script>
+<script>
+var TRACE = [];
+function trace(msg) { TRACE.push(msg); }
+
+function report(vals) {
+  vals.trace = TRACE;
+  var pre = document.createElement('pre');
+  pre.id = 'mms-report';
+  pre.textContent = 'REPORT ' + JSON.stringify(vals);
+  document.body.appendChild(pre);
+}
+
+setTimeout(function () {
+  if (!document.getElementById('mms-report')) report({ ok: false, reason: 'no report after 12s', items: (window.__MMS_TEST__ ? window.__MMS_TEST__.items() : null) });
+}, 12000);
+
+function sha256Hex(buf) {
+  return crypto.subtle.digest('SHA-256', buf).then(function (h) {
+    return Array.from(new Uint8Array(h)).map(function (b) { return (b < 16 ? '0' : '') + b.toString(16); }).join('');
+  });
+}
+
+var FIXTURE = /[?&]fixture=ts/.test(location.search) ? 'fixtures/ts/index.m3u8' : 'fixtures/hls/master.m3u8';
+
+setTimeout(function () {
+  if (!window.__MMS_TEST__) return report({ ok: false, reason: 'hook missing' });
+  // 夹具只有 3-8 秒，默认的 15 秒最短时长会把它们当贴片广告删掉。
+  window.__MMS_TEST__.set({ minDuration: 0 });
+  fetch(FIXTURE).then(function (r) { return r.text(); }).then(function () {
+    var waited = 0;
+    var timer = setInterval(function () {
+      waited += 100;
+      var items = window.__MMS_TEST__.items();
+      var hls = items.filter(function (it) { return it.kind === 'hls'; })[0];
+      if (!hls) return;
+      if (hls.status === 'pending' || hls.status === 'resolving') {
+        if (waited > 5000) { clearInterval(timer); report({ ok: false, reason: 'parse timeout' }); }
+        return;
+      }
+      clearInterval(timer);
+      trace('item ready: ' + hls.status + ' segs=' + hls.segments);
+      var autoSave = /[?&]save=1/.test(location.search);
+      window.__MMS_TEST__.merge(hls.id, autoSave).then(function (info) {
+        var blob = window.__MMS_TEST__.lastBlob();
+        var probe = blob ? blob.arrayBuffer().then(function (ab) {
+          var u8 = new Uint8Array(ab);
+          var text = '';
+          var limit = Math.min(u8.length, 65536);
+          for (var i = 0; i < limit; i++) text += String.fromCharCode(u8[i]);
+          function count(needle) {
+            var n = 0;
+            var at = text.indexOf(needle);
+            while (at >= 0) { n++; at = text.indexOf(needle, at + 1); }
+            return n;
+          }
+          return {
+            ftyp: text.slice(4, 8) === 'ftyp',
+            moov: count('moov'),
+            mdat: count('mdat'),
+            trak: count('trak'),
+            avc1: count('avc1'),
+            mp4a: count('mp4a'),
+            head32: Array.prototype.map.call(u8.subarray(0, 32), function (b) { return ('0' + b.toString(16)).slice(-2); }).join('')
+          };
+        }) : Promise.resolve({});
+        return Promise.all([
+          probe,
+          fetch('fixtures/hls/expected.bin').then(function (r) { return r.arrayBuffer(); }).then(sha256Hex).catch(function () { return ''; })
+        ]).then(function (both) {
+          report({
+            ok: true,
+            status: hls.status,
+            variants: hls.variants,
+            segments: info.segments,
+            bytes: info.bytes,
+            type: info.type,
+            name: info.name,
+            sha: info.sha256,
+            expected: FIXTURE.indexOf('fixtures/ts/') >= 0 ? '' : both[1],
+            match: FIXTURE.indexOf('fixtures/ts/') >= 0 ? null : (both[1] ? info.sha256 === both[1] : null),
+            probe: both[0]
+          });
+        });
+      }).catch(function (err) {
+        report({ ok: false, reason: (err && err.message) || 'merge failed' });
+      });
+    }, 100);
+  });
+}, 300);
+</script>
+</body>
+</html>

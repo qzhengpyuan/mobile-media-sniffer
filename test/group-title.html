@@ -1,0 +1,25 @@
+<!doctype html><html lang=zh-CN><head><meta charset=utf-8><title>主页 / X</title></head><body>
+<p>时间线上多个视频时，名字要按 poster 上的 media id 找回自己那条推文，不能用页面标题。</p>
+<article data-testid="tweet"><div data-testid="tweetText">第一条推文的正文</div>
+<video poster="https://pbs.twimg.com/amplify_video_thumb/900000000000000001/img/a.jpg"></video></article>
+<article data-testid="tweet"><div data-testid="tweetText">第二条推文的正文</div>
+<video poster="https://pbs.twimg.com/amplify_video_thumb/900000000000000002/img/b.jpg"></video></article>
+<script>localStorage.removeItem('mms.queue.v1');localStorage.removeItem('mms.settings.v1');</script>
+<script src="../media-sniffer.user.js"></script>
+<script>
+setTimeout(function () {
+  var T = window.__MMS_TEST__;
+  T.set({ minDuration: 0 });
+  var g1 = T.titleForGroup('tw-900000000000000001');
+  var g2 = T.titleForGroup('tw-900000000000000002');
+  T.inject([
+    { url: 'https://video.twimg.com/amplify_video/900000000000000001/pl/avc1/720x1280/a.m3u8', kind: 'hls' },
+    { url: 'https://video.twimg.com/amplify_video/900000000000000002/pl/avc1/720x1280/b.m3u8', kind: 'hls' }
+  ]);
+  var names = T.names().map(function (n) { return n.shown; });
+  var pre = document.createElement('pre');
+  pre.id = 'mms-report';
+  pre.textContent = 'REPORT ' + JSON.stringify({ ok: true, g1: g1, g2: g2, names: names });
+  document.body.appendChild(pre);
+}, 350);
+</script></body></html>

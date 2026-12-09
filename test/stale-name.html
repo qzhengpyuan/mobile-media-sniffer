@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MMS stale name</title>
+<style>body{margin:0;font-family:system-ui,"Noto Sans SC",sans-serif;padding:20px}</style>
+</head>
+<body>
+<article data-testid="tweet">
+  <div data-testid="tweetText">这条推文的正文就该是这个视频的名字</div>
+  <video poster="https://pbs.twimg.com/amplify_video_thumb/2129078535734407168/img/abc.jpg" width="320" height="240"></video>
+</article>
+<script>
+// 0.5.2 把标题判掉后忘了把「弱名字」标回来，条目永远停在占位名；这里按旧版本的写法
+// 预置一条 nameWeak=0 的占位名条目，载入脚本后它必须被重新命名。
+localStorage.setItem('mms.queue.v1', JSON.stringify([{
+  id: 'stale-1',
+  url: 'https://video.twimg.com/amplify_video/2129078535734407168/pl/Oac3UJFK.m3u8',
+  kind: 'hls',
+  pageUrl: location.href,
+  pageKey: location.host + location.pathname,
+  groupKey: 'tw-2129078535734407168',
+  title: 'X',
+  properTitle: '',
+  host: 'video.twimg.com',
+  name: 'video.twimg.com 视频流 06-43',
+  nameFallback: 1,
+  nameWeak: 0,
+  variants: [{ url: 'https://video.twimg.com/amplify_video/2129078535734407168/pl/avc1/1280x720/a.m3u8', width: 1280, height: 720 }],
+  covered: [],
+  duration: 31.2,
+  segments: 11,
+  status: 'ready',
+  error: '',
+  tries: 0,
+  ts: Date.now()
+}]));
+localStorage.removeItem('mms.settings.v1');
+</script>
+<script src="../media-sniffer.user.js"></script>
+<script>
+setTimeout(function () {
+  function report(vals) {
+    var pre = document.createElement('pre');
+    pre.id = 'mms-report';
+    pre.textContent = 'REPORT ' + JSON.stringify(vals);
+    document.body.appendChild(pre);
+  }
+  var T = window.__MMS_TEST__;
+  if (!T) return report({ ok: false, reason: 'hook missing' });
+  T.set({ minDuration: 0 });
+  var n = T.names();
+  report({ ok: true, shown: n.length ? n[0].shown : '', name: n.length ? n[0].name : '' });
+}, 3000);
+</script>
+</body>
+</html>

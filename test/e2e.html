@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MMS worker e2e</title>
+</head>
+<body>
+<h1>后台下载端到端</h1>
+<p>本页只做一件事：点一次下载按钮，然后由测试脚本关掉本页，看后台页能不能把文件下完。</p>
+<script>
+// 后台页加载的是同一个 URL，清仓库只能在原页面做，否则会把刚排好的任务抹掉。
+try {
+  if (!/[?&]mms-worker=1/.test(location.search)) {
+    localStorage.removeItem('mms.queue.v1');
+    localStorage.removeItem('mms.settings.v1');
+    localStorage.removeItem('mms.worker.v1');
+  }
+} catch (e) {}
+</script>
+<script src="../media-sniffer.user.js"></script>
+<script>
+setTimeout(function () {
+  if (!window.__MMS_TEST__) return;
+  window.__MMS_TEST__.set({ minDuration: 0, maxMergeMB: 400 });
+  window.__MMS_TEST__.inject([{
+    url: location.origin + '/test/fixtures/ts/index.m3u8',
+    kind: 'hls',
+    title: '后台下载端到端',
+    duration: 3,
+    segments: 3
+  }]);
+  window.__MMS_TEST__.open();
+  setTimeout(function () { window.__e2eReady = true; }, 300);
+}, 300);
+</script>
+</body>
+</html>

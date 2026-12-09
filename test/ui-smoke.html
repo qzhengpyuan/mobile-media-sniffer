@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MMS UI smoke</title>
+<style>
+  body { margin: 0; font-family: system-ui, -apple-system, "Noto Sans SC", sans-serif; background: #fff; color: #111; padding: 20px; }
+  h1 { font-size: 19px; margin: 0 0 8px; }
+  p { color: #555; font-size: 13px; line-height: 1.6; }
+  .fake { margin-top: 18px; border: 1px dashed #d0d0d0; border-radius: 12px; padding: 12px; color: #777; font-size: 12px; }
+  #mms-report { font-size: 11px; color: #333; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<h1>媒体嗅探器 UI 冒烟</h1>
+<p>本页注入 4 条假数据（HLS / MP4 / WebM / 解析失败的 HLS），用来核对移动端面板布局与触控尺寸。</p>
+<div class="fake">这里模拟被嗅探的网页内容</div>
+<script>
+try {
+  if (/[?&]fresh=1/.test(location.search)) {
+    localStorage.removeItem('mms.queue.v1');
+    localStorage.removeItem('mms.settings.v1');
+  }
+} catch (e) {}
+</script>
+<script src="../media-sniffer.user.js"></script>
+<script>
+function q(name) {
+  var m = location.search.match(new RegExp('[?&]' + name + '=([^&]*)'));
+  return m ? decodeURIComponent(m[1]) : '';
+}
+
+setTimeout(function () {
+  var report = [];
+  function fail(reason) {
+    var pre = document.createElement('pre');
+    pre.id = 'mms-report';
+    pre.textContent = 'FAIL ' + reason;
+    document.body.appendChild(pre);
+  }
+  if (!window.__MMS_TEST__) return fail('test hook missing');
+
+  // 后台页（?mms-worker=1）只该显示下载状态页，不能把原站点整页复制一份。
+  if (q('worker') === '1') {
+    setTimeout(function () {
+      var host = document.querySelector('[data-mms="task"]') || document.getElementById('mms-host');
+      var sr = host && host.shadowRoot;
+      var wstat = sr && sr.querySelector('.wstat');
+      var wlist = wstat && wstat.querySelector('#wlist');
+      var rows = wlist ? Array.prototype.slice.call(wlist.querySelectorAll('.trow')) : [];
+      var vals = {
+        items: 0,
+        minButtonHeight: 44,
+        wstatShown: !!wstat,
+        wstatTitle: wstat ? wstat.querySelector('.wt').textContent.trim() : '',
+        wstatHead: wstat ? wstat.querySelector('#whead').textContent.trim() : '',
+        rowCount: rows.length,
+        rowNames: rows.map(function (n) { return (n.querySelector('.tnm') || {}).textContent || ''; }),
+        rowMetas: rows.map(function (n) { return (n.querySelector('.tmeta') || {}).textContent || ''; }),
+        rowBars: rows.map(function (n) { return !!n.querySelector('.tbar i'); }),
+        rowButtons: rows.map(function (n) { var b = n.querySelector('.tbtn'); return b ? b.textContent.trim() : ''; }),
+        activeNames: window.__MMS_TEST__.dlNow(),
+        pastNames: window.__MMS_TEST__.dlPast(),
+        sectionLabel: (wlist && wlist.querySelector('.tsec')) ? wlist.querySelector('.tsec').textContent.trim() : '',
+        panelAbsent: !(sr && sr.querySelector('.sheet')),
+        // 用整页文字判断：站点内容清掉后 body 上只剩面板与那个空容器，文字为空。
+        // 站点内容要清干净：只留任务面板、留给站点以后填充的空容器，以及页面自己的 <script>。
+        pageCleared: (function () {
+          if (!document.body) return false;
+          var left = [].slice.call(document.body.children).filter(function (n) {
+            if (n.tagName === 'SCRIPT') return false;
+            if (n.getAttribute('data-mms') === 'task') return false;
+            return !(n.tagName === 'DIV' && n.childNodes.length === 0 && !n.id);
+          });
+          return left.length === 0;
+        })(),
+
+        // 脚本清空站点内容时会留一个空容器给站点以后填充；体块只能是任务面板加那个空容器。
+        // 探测脚本自己的 <pre> 常被站点脚本顶到 <body> 外面，这里不数 <script>。
+        onlyTaskHost: (function () {
+          if (!document.body) return false;
+          var kids = [].slice.call(document.body.children).filter(function (n) { return n.tagName !== 'SCRIPT'; });
+          return kids.length === 2 && kids[0].getAttribute('data-mms') === 'task' && kids[1].tagName === 'DIV' && kids[1].childNodes.length === 0;
+        })()
+      };
+      var pre = document.createElement('pre');
+      pre.id = 'mms-report';
+      pre.textContent = 'REPORT ' + JSON.stringify(vals);
+      document.documentElement.appendChild(pre);
+    }, 600);
+    return;
+  }
+
+  if (q('theme') === 'dark') window.__MMS_TEST__.set({ theme: 'dark' });
+  if (q('pos') === 'top') window.__MMS_TEST__.set({ panelPos: 'top' });
+
+  // ?other=1 时全部条目挂在别的标签页上，用来验"本页为空就自动切到队列"。
+  var otherPage = q('other') === '1' ? 'https://other.example.com/watch' : '';
+  window.__MMS_TEST__.inject([
+    {
+      url: 'https://cdn.example.com/hls/lecture-03/master.m3u8',
+      kind: 'hls',
+      title: '第 3 讲 细胞信号转导',
+      duration: 754,
+      segments: 251,
+      variants: [
+        { url: 'https://cdn.example.com/hls/lecture-03/1080.m3u8', bandwidth: 4200000, resolution: '1920x1080' },
+        { url: 'https://cdn.example.com/hls/lecture-03/720.m3u8', bandwidth: 2400000, resolution: '1280x720' },
+        { url: 'https://cdn.example.com/hls/lecture-03/480.m3u8', bandwidth: 900000, resolution: '854x480' }
+      ]
+    },
+    {
+      url: 'https://cdn.example.com/vod/2026/lecture-03.mp4',
+      kind: 'file',
+      title: '第 3 讲 细胞信号转导'
+    },
+    {
+      url: 'https://cdn.example.com/vod/clip.webm',
+      kind: 'file',
+      title: '片头'
+    },
+    // 这两条专门给任务页用：一条正在跑，一条已经存完，验证列表同时列得出「正在下载」和「下载记录」。
+    {
+      url: 'https://cdn.example.com/hls/lecture-01/master.m3u8',
+      kind: 'hls',
+      title: '第 1 讲 细胞信号',
+      duration: 640,
+      segments: 200,
+      want: 1,
+      dl: { state: 'downloading', done: 84, total: 200, bytes: 62914560, bps: 1258291, quality: '1080p', error: '', saved: '', ts: Date.now() }
+    },
+    {
+      url: 'https://cdn.example.com/hls/lecture-02/master.m3u8',
+      kind: 'hls',
+      title: '第 2 讲 转录调控',
+      duration: 705,
+      segments: 220,
+      savedName: '第 2 讲 转录调控.mp4',
+      savedAt: Date.now() - 900000,
+      dl: { state: 'done', done: 220, total: 220, bytes: 87432192, quality: '720p', error: '', saved: '第 2 讲 转录调控.mp4', ts: Date.now() - 900000 }
+    },
+    {
+      url: 'https://cdn.example.com/hls/lecture-04/master.m3u8',
+      kind: 'hls',
+      title: '第 4 讲 基因表达',
+      status: 'resolving',
+      keepStatus: 1
+    },
+    {
+      url: 'https://cdn.example.com/hls/broken/master.m3u8',
+      kind: 'hls',
+      title: '第 5 讲 播放列表打不开',
+      status: 'error',
+      dlError: '播放列表 HTTP 404',
+      keepStatus: 1
+    }
+  ].slice(0, q('dl') === '1' ? 7 : 3).map(function (raw) {
+    if (otherPage) raw.pageUrl = otherPage;
+    return raw;
+  }));
+
+  // 任务页（?mms-worker=1）没有面板：它的体块由包装页自己搭，这里只负责把队列喂进去。
+  if (q('mms-worker') === '1') {
+    setTimeout(function () {
+      var host = document.querySelector('[data-mms="task"]') || document.getElementById('mms-host');
+      var sr = host && host.shadowRoot;
+      var wstat = sr && sr.querySelector('.wstat');
+      var wlist = wstat && wstat.querySelector('#wlist');
+      var rows = wlist ? Array.prototype.slice.call(wlist.querySelectorAll('.trow')) : [];
+      var vals = {
+        items: 0,
+        minButtonHeight: 44,
+        wstatShown: !!wstat,
+        wstatTitle: wstat ? wstat.querySelector('.wt').textContent.trim() : '',
+        wstatHead: wstat ? wstat.querySelector('#whead').textContent.trim() : '',
+        rowCount: rows.length,
+        rowNames: rows.map(function (n) { return (n.querySelector('.tnm') || {}).textContent || ''; }),
+        rowMetas: rows.map(function (n) { return (n.querySelector('.tmeta') || {}).textContent || ''; }),
+        rowBars: rows.map(function (n) { return !!n.querySelector('.tbar i'); }),
+        rowButtons: rows.map(function (n) { var b = n.querySelector('.tbtn'); return b ? b.textContent.trim() : ''; }),
+        sectionLabel: (wlist && wlist.querySelector('.tsec')) ? wlist.querySelector('.tsec').textContent.trim() : '',
+        activeNames: window.__MMS_TEST__.dlNow(),
+        pastNames: window.__MMS_TEST__.dlPast(),
+        badRows: rows.map(function (n) { return n.classList.contains('bad'); }),
+        resolveButtons: Array.prototype.map.call(wlist ? wlist.querySelectorAll('[data-act="twresolve"]') : [], function (b) { return b.textContent.trim(); }),
+        panelAbsent: !(sr && sr.querySelector('.sheet'))
+      };
+      var pre = document.createElement('pre');
+      pre.id = 'mms-report';
+      pre.textContent = 'REPORT ' + JSON.stringify(vals);
+      document.documentElement.appendChild(pre);
+    }, 600);
+    return;
+  }
+
+  window.__MMS_TEST__.open();
+
+  var host = document.getElementById('mms-host');
+  var sr = host && host.shadowRoot;
+  if (!sr) return fail('shadow root missing');
+
+  // 模拟最狠的遮挡：页面在宿主之后插入一个 z-index 顶到 2147483647 的全屏广告层。
+  if (q('ad') === '1') {
+    var ad = document.createElement('div');
+    ad.id = 'fake-ad';
+    ad.style.cssText = 'position:fixed;inset:0;background:rgba(200,0,0,.85);z-index:2147483647;pointer-events:auto';
+    ad.textContent = '广告';
+    document.body.appendChild(ad);
+  }
+  if (q('forceTop') === '0') window.__MMS_TEST__.set({ forceTop: false });
+
+  if (q('static') === '1') {
+    var st = document.createElement('style');
+    st.textContent = '.sheet,.backdrop{transition:none!important}';
+    sr.appendChild(st);
+    void sr.querySelector('.sheet').offsetHeight;
+  }
+
+  if (q('tab')) {
+    var tabBtn = sr.querySelector('[data-tab="' + q('tab') + '"]');
+    if (tabBtn) tabBtn.click();
+    else return fail('tab not found: ' + q('tab'));
+  }
+
+  if (q('select') === '1') {
+    var first = sr.querySelector('[data-act="sel"]');
+    if (!first) return fail('checkbox missing');
+    first.click();
+  }
+
+  // 清空后重新加载页面不能复活：?clear=1&reload=1 先清空，再把清空瞬间的服务器快照写回去模拟另一页的旧数据。
+  if (q('stale') === '1') {
+    try {
+      var snap = localStorage.getItem('mms.queue.v1');
+      localStorage.setItem('mms.queue.v1', snap || '[]');
+    } catch (e) {}
+  }
+
+  if (q('fault') === '1') {
+    var hk = window.__MMS_TEST__;
+    if (hk && typeof hk.fault === 'function') hk.fault('第 3 讲 细胞信号转导', '片源请求超时');
+  }
+
+  if (q('clear') === '1') {
+    var clearBtn = sr.querySelector('[data-act="clearall"]');
+    if (!clearBtn) return fail('clear button missing');
+    clearBtn.click();
+  }
+
+  if (q('report') === '1') {
+    setTimeout(function () {
+      // 面板打开时整块 sheet 盖住悬浮球，测悬浮球可点必须先把面板收起来。
+      var bubbleProbe = sr.querySelector('.bubble');
+      window.__MMS_TEST__.close();
+      // 面板打开时会主动藏起悬浮球，尺寸只能在收起状态下量。
+      var bubbleSize = bubbleProbe ? Math.round(bubbleProbe.getBoundingClientRect().width) + 'x' + Math.round(bubbleProbe.getBoundingClientRect().height) : 'none';
+      var bubbleHiddenWhenOpen = (function () {
+        var b = sr.querySelector('.bubble');
+        return !b || b.classList.contains('hide') === false;
+      })();
+      var bubbleHit = false;
+      if (bubbleProbe && sr.elementFromPoint) {
+        var br = bubbleProbe.getBoundingClientRect();
+        var bh = sr.elementFromPoint(Math.round(br.left + br.width / 2), Math.round(br.top + br.height / 2));
+        bubbleHit = !!(bh && bubbleProbe.contains(bh));
+      }
+      window.__MMS_TEST__.open();
+      var bubbleHiddenNow = !!(sr.querySelector('.bubble') && sr.querySelector('.bubble').classList.contains('hide'));
+      var items = sr.querySelectorAll('[data-item]');
+      var buttons = sr.querySelectorAll('.btn');
+      var minH = 999;
+      for (var i = 0; i < buttons.length; i++) {
+        var h = Math.round(buttons[i].getBoundingClientRect().height);
+        if (h < minH) minH = h;
+      }
+      var bubble = sr.querySelector('.bubble');
+      var sheet = sr.querySelector('.sheet');
+      var batch = sr.querySelector('.batchbar');
+      var activeTab = sr.querySelector('.tab.on');
+      var vals = {
+        items: items.length,
+        buttons: buttons.length,
+        minButtonHeight: minH === 999 ? 0 : minH,
+        bubble: bubbleSize,
+        bubbleHiddenWhenOpen: bubbleHiddenNow,
+        sheetTop: sheet ? Math.round(sheet.getBoundingClientRect().top) : -1,
+        sheetHeight: sheet ? Math.round(sheet.getBoundingClientRect().height) : -1,
+        batchOn: !!(batch && batch.classList.contains('on')),
+        batchButtons: batch ? batch.querySelectorAll('.btn').length : 0,
+        activeTab: activeTab ? activeTab.textContent.trim() : '',
+        settingsInputs: sr.querySelectorAll('[data-set]').length,
+        vw: window.innerWidth,
+        vh: window.innerHeight,
+        sheetBottom: sheet ? Math.round(sheet.getBoundingClientRect().bottom) : -1,
+        sheetTransform: sheet ? getComputedStyle(sheet).transform : '',
+        sheetPosition: sheet ? getComputedStyle(sheet).position : '',
+        bodyScrollH: sr.querySelector('.body') ? sr.querySelector('.body').scrollHeight : -1,
+        bodyClientH: sr.querySelector('.body') ? sr.querySelector('.body').clientHeight : -1,
+        hlsDownloadBtn: (function () {
+          var b = sr.querySelector('[data-act="merge"]');
+          return b ? b.textContent.trim() : '';
+        })(),
+        clearBtn: (function () {
+          var b = sr.querySelector('[data-act="clearall"]');
+          return b ? b.textContent.trim() : '';
+        })(),
+        cardHeights: Array.prototype.map.call(items, function (n) { return Math.round(n.getBoundingClientRect().height); }),
+        cardNames: Array.prototype.map.call(sr.querySelectorAll('[data-item] .nm'), function (n) { return n.textContent.trim(); }),
+        actionBtnLabels: Array.prototype.map.call(sr.querySelectorAll('[data-item] .r2 .btn'), function (n) { return n.textContent.trim(); }),
+        actionBtnBox: (function () {
+          var b = sr.querySelector('[data-item] .r2 .btn');
+          if (!b) return [0, 0];
+          var r = b.getBoundingClientRect();
+          return [Math.round(r.width), Math.round(r.height)];
+        })(),
+        taskBtn: (function () {
+          var b = sr.querySelector('[data-act="opentask"]');
+          return b ? b.textContent.trim() : '';
+        })(),
+        fault: (function () {
+          var n = sr.querySelector('.fault');
+          return n ? n.textContent.trim() : '';
+        })(),
+        webBtn: (function () {
+          var b = sr.querySelector('[data-item] [data-act="openpage"]');
+          if (!b) return null;
+          var r = b.getBoundingClientRect();
+          return { label: b.textContent.trim(), w: Math.round(r.width), h: Math.round(r.height) };
+        })(),
+        hlsVariantPicker: !!sr.querySelector('[data-pick]'),
+        hostZ: host.style.zIndex,
+        hitSheet: (function () {
+          if (!sheet) return false;
+          var rect = sheet.getBoundingClientRect();
+          var cx = Math.round(rect.left + rect.width / 2);
+          var cy = Math.round(rect.top + Math.min(rect.height / 2, 60));
+          var hit = sr.elementFromPoint ? sr.elementFromPoint(cx, cy) : null;
+          return !!(hit && sheet.contains(hit));
+        })(),
+        hitBubble: bubbleHit,
+        hitEl: (function () {
+          if (!sheet) return '';
+          var rect = sheet.getBoundingClientRect();
+          var cx = Math.round(rect.left + rect.width / 2);
+          var cy = Math.round(rect.top + Math.min(rect.height / 2, 60));
+          var hit = sr.elementFromPoint ? sr.elementFromPoint(cx, cy) : null;
+          return hit ? (hit.className || hit.tagName) : 'none';
+        })(),
+        hostPopover: host.getAttribute('popover') || '',
+        hostTopLayer: (function () { try { return host.matches(':popover-open'); } catch (e) { return false; } })(),
+        sheetPosTop: !!(sheet && sheet.classList.contains('top')),
+        bubblePosTop: !!(bubble && bubble.classList.contains('top'))
+      };
+      var pre = document.createElement('pre');
+      pre.id = 'mms-report';
+      pre.textContent = 'REPORT ' + JSON.stringify(vals);
+      document.body.appendChild(pre);
+    }, 400);
+  }
+}, 250);
+</script>
+</body>
+</html>
+

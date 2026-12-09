@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>X</title>
+<style>body{margin:0;font-family:system-ui,"Noto Sans SC",sans-serif;padding:20px}</style>
+</head>
+<body>
+<h1>ImmersiveMediaViewer</h1>
+<div data-immersive-translate-ai-subtitle-url="https://x.com/sunhyun3715/status/2123874150192464043">
+  <video aria-label="嵌入式视频" width="320" height="240"
+    poster="https://pbs.twimg.com/amplify_video_thumb/2123872985618759680/img/qo7wo6Y.jpg"></video>
+</div>
+<div data-testid="cellInnerDiv-tweet-2129625869102760383">
+  <video aria-label="嵌入式视频" width="320" height="240"
+    poster="https://pbs.twimg.com/amplify_video_thumb/2129625315995762688/img/EGRr2uuF.jpg"></video>
+</div>
+<script>
+localStorage.removeItem('mms.queue.v1');
+localStorage.removeItem('mms.settings.v1');
+</script>
+<script src="../media-sniffer.user.js"></script>
+<script>
+setTimeout(function () {
+  function report(vals) {
+    var pre = document.createElement('pre');
+    pre.id = 'mms-report';
+    pre.textContent = 'REPORT ' + JSON.stringify(vals);
+    document.body.appendChild(pre);
+  }
+  var T = window.__MMS_TEST__;
+  if (!T) return report({ ok: false, reason: 'hook missing' });
+  // 沉浸式页一条推文都不渲染：permalink 只能从播放器容器上按 media id 对出来。
+  report({
+    ok: true,
+    byHolder: T.tweetUrlOf('2123872985618759680'),
+    byCell: T.tweetUrlOf('2129625315995762688'),
+    unknown: T.tweetUrlOf('999999999'),
+    loginWall: T.tweetHtml('<meta property="og:description" content="受年龄限制的成人内容。">'),
+    realText: T.tweetHtml('<meta property="og:description" content="にゃーん 猫の動画">')
+  });
+}, 400);
+</script>
+</body>
+</html>

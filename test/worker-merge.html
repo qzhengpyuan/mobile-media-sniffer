@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>MMS worker merge smoke</title>
+</head>
+<body>
+<h1>后台页下载冒烟</h1>
+<p>本页以 mms-worker=1 载入脚本，队列里预置一条待下载的真 TS 流，验证关掉原网页后下载仍由后台页完成。</p>
+<script>
+try {
+  localStorage.removeItem('mms.queue.v1');
+  localStorage.removeItem('mms.settings.v1');
+  var now = Date.now();
+  localStorage.setItem('mms.queue.v1', JSON.stringify([{
+    id: 'wi1',
+    url: location.origin + location.pathname.replace(/worker-merge\.html$/, '') + 'fixtures/ts/index.m3u8',
+    kind: 'hls',
+    pageUrl: location.href,
+    pageKey: 'k1',
+    title: '后台页测试',
+    properTitle: '后台页测试',
+    host: location.host,
+    name: '后台页测试',
+    variants: [],
+    covered: [],
+    encrypted: false,
+    duration: 3,
+    segments: 3,
+    status: 'ready',
+    error: '',
+    sent: false,
+    want: 1,
+    ts: now
+  }]));
+  localStorage.setItem('mms.settings.v1', JSON.stringify({ minDuration: 0, maxMergeMB: 400 }));
+} catch (e) {}
+</script>
+<script src="../media-sniffer.user.js"></script>
+<script>
+function report(vals) {
+  if (document.getElementById('mms-report')) return;
+  var pre = document.createElement('pre');
+  pre.id = 'mms-report';
+  pre.textContent = 'REPORT ' + JSON.stringify(vals);
+  document.body.appendChild(pre);
+}
+setTimeout(function () { report({ ok: false, reason: 'timeout' }); }, 14000);
+setTimeout(function () {
+  var raw = [];
+  try { raw = JSON.parse(localStorage.getItem('mms.queue.v1') || '[]'); } catch (e) {}
+  var it = raw.filter(function (x) { return String(x.url).indexOf('fixtures/ts/index.m3u8') >= 0; })[0] || {};
+  report({
+    ok: !!it.savedAt,
+    savedAt: it.savedAt || 0,
+    savedName: it.savedName || '',
+    want: it.want || 0,
+    dlState: (it.dl && it.dl.state) || '',
+    dlError: (it.dl && it.dl.error) || '',
+    dlBytes: (it.dl && it.dl.bytes) || 0,
+    isWorker: /[?&]mms-worker=1/.test(location.search)
+  });
+}, 9000);
+</script>
+</body>
+</html>

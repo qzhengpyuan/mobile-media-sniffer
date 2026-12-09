@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MMS resolve duration</title>
+<style>body{margin:0;font-family:system-ui,"Noto Sans SC",sans-serif;padding:20px}</style>
+</head>
+<body>
+<h1>档位时长回填</h1>
+<p>master 播放列表本身没有 EXTINF，解析完要再拉一次最高档位的播放列表，把真实时长填进条目。</p>
+<script>
+localStorage.removeItem('mms.queue.v1');
+localStorage.removeItem('mms.settings.v1');
+</script>
+<script src="../media-sniffer.user.js"></script>
+<script>
+setTimeout(function () {
+  function report(vals) {
+    var pre = document.createElement('pre');
+    pre.id = 'mms-report';
+    pre.textContent = 'REPORT ' + JSON.stringify(vals);
+    document.body.appendChild(pre);
+  }
+  var T = window.__MMS_TEST__;
+  if (!T) return report({ ok: false, reason: 'hook missing' });
+  T.set({ minDuration: 0, autoResolve: true });
+  T.clear();
+  var base = location.origin + location.pathname.replace(/resolve-[a-z]+\.html$/, '');
+  T.inject([{ url: base + 'fixtures/hls/master.m3u8', kind: 'hls', title: '档位时长', pending: true }]);
+  var rounds = 0;
+  var timer = setInterval(function () {
+    rounds++;
+    var it = T.dump()[0];
+    if (!it) { clearInterval(timer); return report({ ok: false, reason: 'no item' }); }
+    if (it.status === 'error' || (it.status === 'ready' && it.duration > 0) || rounds > 40) {
+      clearInterval(timer);
+      report({ ok: it.status === 'ready', status: it.status, duration: it.duration, variants: (it.variants || []).length, rounds: rounds, error: it.error });
+    }
+  }, 150);
+}, 350);
+</script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>iframe media</title></head>
+<body>
+<p>iframe 内的播放器页</p>
+<script src="../../media-sniffer.user.js"></script>
+<script>
+setTimeout(function () {
+  fetch('master.m3u8?frame=1', { cache: 'no-store' }).then(function (r) { return r.text(); }).catch(function () {});
+}, 150);
+</script>
+</body>
+</html>
+

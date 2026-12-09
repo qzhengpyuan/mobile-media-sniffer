@@ -1,0 +1,17 @@
+{
+  "name": "mobile-media-sniffer",
+  "version": "0.5.22",
+  "private": true,
+  "description": "手机优先的网页视频嗅探油猴脚本：持久队列、m3u8 解析、批量下载与 Gopeed 投递",
+  "scripts": {
+    "test": "node --test test/parse.test.mjs",
+    "test:ui": "node test/ui-smoke.mjs",
+    "test:e2e": "node test/e2e-worker.mjs",
+    "neo:inject": "node test/neo-inject.mjs",
+    "neo:e2e": "node test/neo-inject.mjs && node test/neo-e2e.mjs"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  }
+}

@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta property="og:title" content="X">
+<meta property="og:description" content="整页只剩下第一条推文的正文">
+<title>X</title>
+<style>body{margin:0;font-family:system-ui,"Noto Sans SC",sans-serif;padding:20px}</style>
+</head>
+<body>
+<h1>ImmersiveMediaViewer</h1>
+<div data-immersive-translate-ai-subtitle-url="https://x.com/alpha_user/status/1000001">
+  <video aria-label="嵌入式视频" width="200" height="150"
+    poster="https://pbs.twimg.com/amplify_video_thumb/9000001/img/a.jpg"></video>
+</div>
+<div data-immersive-translate-ai-subtitle-url="https://x.com/bravo_user/status/1000002">
+  <video aria-label="嵌入式视频" width="200" height="150"
+    poster="https://pbs.twimg.com/amplify_video_thumb/9000002/img/b.jpg"></video>
+</div>
+<div data-immersive-translate-ai-subtitle-url="https://x.com/charlie_user/status/1000003">
+  <video aria-label="嵌入式视频" width="200" height="150"
+    poster="https://pbs.twimg.com/amplify_video_thumb/9000003/img/c.jpg"></video>
+</div>
+<script>
+localStorage.removeItem('mms.queue.v1');
+localStorage.removeItem('mms.settings.v1');
+</script>
+<script src="../media-sniffer.user.js"></script>
+<script>
+setTimeout(function () {
+  try {
+    function report(vals) {
+      var pre = document.createElement('pre');
+      pre.id = 'mms-report';
+      pre.textContent = 'REPORT ' + JSON.stringify(vals);
+      document.body.appendChild(pre);
+    }
+    var T = window.__MMS_TEST__;
+    if (!T) return report({ ok: false, reason: 'hook missing' });
+    T.set({ minDuration: 0 });
+    // 一页三条无关的视频：整页标题只对得上其中一条，套在三条上就是张冠李戴。
+    T.inject([
+      { url: 'https://video.twimg.com/amplify_video/9000001/pl/avc1/640x360/a.m3u8', kind: 'hls' },
+      { url: 'https://video.twimg.com/amplify_video/9000002/pl/avc1/640x360/b.m3u8', kind: 'hls' },
+      { url: 'https://video.twimg.com/amplify_video/9000003/pl/avc1/640x360/c.m3u8', kind: 'hls' }
+    ]);
+    var names = T.names().map(function (x) { return x.shown; });
+    // 同一个整页标题落在三条互不相干的条目上时，它谁都不描述，降回弱名字等人来换。
+    T.clear();
+    queueOfThree(T);
+    var demoted = T.demote();
+    function queueOfThree(T2) {
+      // 用页面上真有的那三个 media id，撤掉整页标题后各自能退到 permalink 的作者名。
+      T2.inject([
+        { url: 'https://video.twimg.com/amplify_video/9000001/pl/avc1/640x360/a.m3u8', kind: 'hls', title: '整页正文', titleKind: 'page' },
+        { url: 'https://video.twimg.com/amplify_video/9000002/pl/avc1/640x360/b.m3u8', kind: 'hls', title: '整页正文', titleKind: 'page' },
+        { url: 'https://video.twimg.com/amplify_video/9000003/pl/avc1/640x360/c.m3u8', kind: 'hls', title: '整页正文', titleKind: 'page' }
+      ]);
+    }
+    var afterNames = T.names().map(function (x) { return x.shown; });
+    report({
+      ok: true,
+      pageTitleIgnored: names.indexOf('整页只剩下第一条推文的正文') < 0,
+      names: names,
+      demoted: demoted,
+      afterNames: afterNames,
+      distinct: afterNames.filter(function (v, i, a) { return a.indexOf(v) === i; }).length,
+      titlesCleared: T.dump().filter(function (it) { return !!it.properTitle; }).length,
+      urls: T.dump().map(function (it) { return it.tweetUrl; })
+    });
+  } catch (e) {
+    var pre = document.createElement('pre');
+    pre.id = 'mms-report';
+    pre.textContent = 'REPORT ' + JSON.stringify({ ok: false, error: String(e && e.message || e) });
+    document.body.appendChild(pre);
+  }
+}, 500);
+</script>
+</body>
+</html>

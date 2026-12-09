@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MMS X naming</title>
+<style>body{margin:0;font-family:system-ui,"Noto Sans SC",sans-serif;padding:20px}</style>
+</head>
+<body>
+<h1>ImmersiveMediaViewer</h1>
+<article data-testid="tweet">
+  <div data-testid="tweetText">オトギ💚
+Sounds&amp;VA: @SquishSuccubus
+Animation: @enarane</div>
+</article>
+<video aria-label="嵌入式视频" width="320" height="240"></video>
+<script>
+localStorage.removeItem('mms.queue.v1');
+localStorage.removeItem('mms.settings.v1');
+</script>
+<script src="../media-sniffer.user.js"></script>
+<script>
+setTimeout(function () {
+  function report(vals) {
+    var pre = document.createElement('pre');
+    pre.id = 'mms-report';
+    pre.textContent = 'REPORT ' + JSON.stringify(vals);
+    document.body.appendChild(pre);
+  }
+  var T = window.__MMS_TEST__;
+  if (!T) return report({ ok: false, reason: 'hook missing' });
+  T.set({ minDuration: 0 });
+  T.clear();
+  document.title = 'X';
+  T.inject([{ url: 'https://video.twimg.com/amplify_video/2129078535734407168/pl/Oac3UJFK.m3u8', kind: 'hls' }]);
+  var n = T.names();
+  report({ ok: true, name: n.length ? n[0].shown : '' });
+}, 400);
+</script>
+</body>
+</html>

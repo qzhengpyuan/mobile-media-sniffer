@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MMS TS 时长冒烟</title>
+</head>
+<body>
+<h1>分片 PTS 归零时的时长</h1>
+<p>ts-reset 的三片每片 PTS 都从同一处起算（真实 CDN 常见做法）。合并后视频轨应当约 3 秒，而不是几十小时。</p>
+<script>
+try {
+  if (/[?&]fresh=1/.test(location.search)) {
+    localStorage.removeItem('mms.queue.v1');
+    localStorage.removeItem('mms.settings.v1');
+  }
+} catch (e) {}
+</script>
+<script src="../media-sniffer.user.js"></script>
+<script>
+function report(vals) {
+  var pre = document.createElement('pre');
+  pre.id = 'mms-report';
+  pre.textContent = 'REPORT ' + JSON.stringify(vals);
+  document.body.appendChild(pre);
+}
+
+function u32(u8, p) { return ((u8[p] << 24) | (u8[p + 1] << 16) | (u8[p + 2] << 8) | u8[p + 3]) >>> 0; }
+function u64(u8, p) { return u32(u8, p) * 4294967296 + u32(u8, p + 4); }
+
+function eachBox(u8, start, end, visit) {
+  var p = start;
+  while (p + 8 <= end) {
+    var size = u32(u8, p);
+    var type = String.fromCharCode(u8[p + 4], u8[p + 5], u8[p + 6], u8[p + 7]);
+    var hdr = 8;
+    if (size === 1) { size = u64(u8, p + 8); hdr = 16; }
+    if (size === 0) size = end - p;
+    if (size < hdr || p + size > end) return;
+    visit(type, p + hdr, p + size, p);
+    p += size;
+  }
+}
+
+var CONTAINERS = { moov: 1, trak: 1, mdia: 1, minf: 1, stbl: 1, moof: 1, mvex: 1, edts: 1 };
+
+// mvhd / mdhd 的 duration 在分片化 MP4 里是占位值，真实时长只能由 tfdt 起点和 trun 样本时长推出来。
+function readTimeline(u8) {
+  var runs = [];
+  var scales = {};
+  function walk(start, end, ctx) {
+    eachBox(u8, start, end, function (type, body, boxEnd, boxStart) {
+      if (type === 'trak' || type === 'mdia' || type === 'minf' || type === 'stbl' || type === 'mvex' || type === 'edts' || type === 'moov' || type === 'moof' || type === 'dinf') {
+        walk(body, boxEnd, type === 'trak' ? {} : ctx);
+        return;
+      }
+      if (type === 'tkhd') {
+        ctx.trackId = u32(u8, body + (u8[boxStart + 8] === 1 ? 20 : 12));
+        return;
+      }
+      if (type === 'mdhd') {
+        ctx.scale = u8[boxStart + 8] === 1 ? u32(u8, body + 20) : u32(u8, body + 12);
+        if (ctx.trackId) scales[ctx.trackId] = ctx.scale;
+        return;
+      }
+      if (type === 'traf') {
+        var run = { trackId: -1, base: 0, duration: 0, samples: 0 };
+        eachBox(u8, body, boxEnd, function (t2, b2, e2, s2) {
+          if (t2 === 'tfhd') run.trackId = u32(u8, b2 + 4);
+          if (t2 === 'tfdt') run.base = u8[s2 + 8] === 1 ? u64(u8, b2 + 4) : u32(u8, b2 + 4);
+          if (t2 === 'trun') {
+            var flags = (u8[s2 + 9] << 16) | (u8[s2 + 10] << 8) | u8[s2 + 11];
+            var count = u32(u8, b2 + 4);
+            var off = b2 + 8;
+            if (flags & 0x1) off += 4;
+            if (flags & 0x4) off += 4;
+            run.samples += count;
+            for (var k = 0; k < count; k++) {
+              if (flags & 0x100) { run.duration += u32(u8, off); off += 4; }
+              if (flags & 0x200) off += 4;
+              if (flags & 0x400) off += 4;
+              if (flags & 0x800) off += 4;
+            }
+          }
+        });
+        run.scale = scales[run.trackId] || ctx.scale || 90000;
+        run.trackId = run.trackId < 0 ? ctx.trackId : run.trackId;
+        runs.push(run);
+      }
+    });
+  }
+  walk(0, u8.length, {});
+  return runs;
+}
+
+setTimeout(function () {
+  if (!window.__MMS_TEST__) { report({ ok: false, reason: 'hook missing' }); return; }
+  window.__MMS_TEST__.set({ minDuration: 0 });
+  fetch('fixtures/ts-reset/index.m3u8').then(function (r) { return r.text(); }).then(function () {
+    var waited = 0;
+    var timer = setInterval(function () {
+      waited += 100;
+      var items = window.__MMS_TEST__.items();
+      var hls = items.filter(function (it) { return it.kind === 'hls'; })[0];
+      if (!hls) { if (waited > 6000) { clearInterval(timer); report({ ok: false, reason: 'no item' }); } return; }
+      if (hls.status === 'pending' || hls.status === 'resolving') {
+        if (waited > 6000) { clearInterval(timer); report({ ok: false, reason: 'parse timeout' }); }
+        return;
+      }
+      clearInterval(timer);
+      window.__MMS_TEST__.merge(hls.id, false).then(function (info) {
+        var blob = window.__MMS_TEST__.lastBlob();
+        return blob.arrayBuffer().then(function (ab) {
+          var runs = readTimeline(new Uint8Array(ab));
+          var perTrack = {};
+          runs.forEach(function (run) {
+            var t = perTrack[run.trackId] || (perTrack[run.trackId] = { first: run.base, last: run.base, samples: 0, scale: run.scale });
+            t.first = Math.min(t.first, run.base);
+            t.last = Math.max(t.last, run.base);
+            t.samples += run.samples;
+            if (run.duration > 0) t.lastEnd = Math.max(t.lastEnd || 0, run.base + run.duration);
+          });
+          var summary = {};
+          Object.keys(perTrack).forEach(function (id) {
+            var t = perTrack[id];
+            summary[id] = { seconds: Math.round(((t.lastEnd || t.last) - t.first) / t.scale * 1000) / 1000, samples: t.samples, scale: t.scale };
+          });
+          report({ ok: true, bytes: info.bytes, type: info.type, name: info.name, tracks: summary });
+        });
+      }).catch(function (err) {
+        report({ ok: false, reason: (err && err.message) || 'merge failed' });
+      });
+    }, 100);
+  });
+}, 300);
+</script>
+</body>
+</html>

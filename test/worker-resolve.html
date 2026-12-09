@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>MMS worker resolve smoke</title>
+</head>
+<body>
+<h1>后台页解析冒烟</h1>
+<p>队列里预置一条还没解析的 m3u8，以 mms-worker=1 载入，验证关掉原网页后仍有页面把它解析完。</p>
+<script>
+try {
+  localStorage.removeItem('mms.queue.v1');
+  localStorage.removeItem('mms.settings.v1');
+  localStorage.removeItem('mms.worker.v1');
+  localStorage.setItem('mms.queue.v1', JSON.stringify([{
+    id: 'wr1',
+    url: location.origin + location.pathname.replace(/worker-resolve\.html$/, '') + 'fixtures/master.m3u8',
+    kind: 'hls',
+    pageUrl: location.origin + '/test/functional.html',
+    pageKey: '/test/functional.html',
+    title: '后台解析冒烟',
+    status: 'pending',
+    variants: [],
+    covered: [],
+    want: 0,
+    ts: Date.now()
+  }]));
+  localStorage.setItem('mms.settings.v1', JSON.stringify({ minDuration: 0 }));
+} catch (e) {}
+</script>
+<script src="../media-sniffer.user.js"></script>
+<script>
+setTimeout(function () {
+  var raw = [];
+  try { raw = JSON.parse(localStorage.getItem('mms.queue.v1') || '[]'); } catch (e) {}
+  var it = raw[0] || {};
+  var pre = document.createElement('pre');
+  pre.id = 'mms-report';
+  pre.textContent = 'REPORT ' + JSON.stringify({
+    status: it.status || '',
+    variants: (it.variants || []).length,
+    duration: it.duration || 0,
+    error: it.error || ''
+  });
+  document.body.appendChild(pre);
+}, 6000);
+</script>
+</body>
+</html>

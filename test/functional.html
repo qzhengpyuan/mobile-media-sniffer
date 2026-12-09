@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MMS functional smoke</title>
+<style>body{font-family:system-ui,sans-serif;padding:16px;font-size:13px}#mms-report{white-space:pre-wrap}</style>
+</head>
+<body>
+<h1>功能冒烟：抓取 + 解析 + 持久化</h1>
+<p>本页用 fetch 触发一次 m3u8 请求，脚本应抓取并自动解析出 2 档清晰度；刷新后队列仍在。</p>
+<script src="../media-sniffer.user.js"></script>
+<script>
+function q(name) {
+  var m = location.search.match(new RegExp('[?&]' + name + '=([^&]*)'));
+  return m ? decodeURIComponent(m[1]) : '';
+}
+function report(tag, data) {
+  var pre = document.getElementById('mms-report');
+  if (!pre) {
+    pre = document.createElement('pre');
+    pre.id = 'mms-report';
+    document.body.appendChild(pre);
+  }
+  pre.textContent = 'REPORT ' + tag + ' ' + JSON.stringify(data);
+}
+
+setTimeout(function () {
+  if (!window.__MMS_TEST__) return report('fail', { reason: 'hook missing' });
+  var phase = q('phase') || '1';
+  if (phase === '1') {
+    fetch('fixtures/master.m3u8?phase=1', { cache: 'no-store' }).then(function (r) { return r.text(); }).catch(function () {});
+    setTimeout(function () {
+      var q1 = window.__MMS_TEST__.dump();
+      report('phase1', {
+        count: q1.length,
+        kind: q1[0] && q1[0].kind,
+        status: q1[0] && q1[0].status,
+        variants: q1[0] ? q1[0].variants.length : -1,
+        resolution: q1[0] && q1[0].variants[0] ? q1[0].variants[0].resolution : '',
+        stored: localStorage.getItem('mms.queue.v1') !== null
+      });
+    }, 2200);
+  } else if (phase === '3') {
+    var fr = document.createElement('iframe');
+    fr.id = 'mms-frame';
+    fr.style.cssText = 'width:320px;height:180px;border:1px solid #ccc';
+    fr.src = 'fixtures/frame.html';
+    document.body.appendChild(fr);
+    setTimeout(function () {
+      var q3 = window.__MMS_TEST__.dump();
+      var it = q3[0] || {};
+      report('phase3', {
+        count: q3.length,
+        kind: it.kind,
+        status: it.status,
+        variants: it.variants ? it.variants.length : -1,
+        pageKept: it.pageKey === (location.origin + location.pathname),
+        frameUrl: it.pageUrl || ''
+      });
+    }, 3000);
+  } else {
+    setTimeout(function () {
+      var q2 = window.__MMS_TEST__.dump();
+      var item = q2[0] || {};
+      report('phase2', {
+        count: q2.length,
+        kind: item.kind,
+        status: item.status,
+        variants: item.variants ? item.variants.length : -1,
+        name: item.name,
+        pageKept: item.pageKey === (location.origin + location.pathname)
+      });
+    }, 600);
+  }
+}, 200);
+</script>
+</body>
+</html>
+

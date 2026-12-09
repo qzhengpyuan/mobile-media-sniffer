@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MMS store merge</title>
+<style>body{margin:0;font-family:system-ui,"Noto Sans SC",sans-serif;padding:20px}</style>
+</head>
+<body>
+<h1>队列落盘合并</h1>
+<p>模拟两个标签页各持一份内存队列，检查后写的一方不会把先写的一方抹掉，删除过的条目也不会被旧快照复活。</p>
+<script>
+localStorage.removeItem('mms.queue.v1');
+localStorage.removeItem('mms.settings.v1');
+</script>
+<script src="../media-sniffer.user.js"></script>
+<script>
+setTimeout(function () {
+  try {
+  function report(vals) {
+    var pre = document.createElement('pre');
+    pre.id = 'mms-report';
+    pre.textContent = 'REPORT ' + JSON.stringify(vals);
+    document.body.appendChild(pre);
+  }
+  var T = window.__MMS_TEST__;
+  if (!T) return report({ ok: false, reason: 'hook missing' });
+  T.set({ minDuration: 0 });
+
+  function ids(list) {
+    return (list || []).map(function (x) { return x.id; }).sort();
+  }
+  function storedIds() { return ids(T.stored()); }
+
+  // 1) 本页抓到 A 并落盘。
+  T.inject([{ url: 'https://cdn.example.com/a/master.m3u8', kind: 'hls', title: '甲视频' }]);
+  var afterA = storedIds();
+
+  // 2) 另一个标签页在这之后写入了 B（直接写存储，模拟对方的整份快照）。
+  var raw = JSON.parse(localStorage.getItem('mms.queue.v1') || '[]');
+  raw.push({ id: 'tab-b-1', url: 'https://cdn.example.com/b/index.m3u8', kind: 'hls', name: '乙视频', pageUrl: location.href, pageKey: 'k', ts: Date.now() });
+  localStorage.setItem('mms.queue.v1', JSON.stringify(raw));
+
+  // 3) 本页再抓 C，落盘时不能把 B 冲掉。
+  T.inject([{ url: 'https://cdn.example.com/c/index.m3u8', kind: 'hls', title: '丙视频' }]);
+  var afterC = storedIds();
+
+  // 4) 清空后，旧标签页把老快照写回来，下一次落盘不能复活已删条目。
+  T.clear();
+  localStorage.setItem('mms.queue.v1', JSON.stringify(raw));
+  T.inject([{ url: 'https://cdn.example.com/d/index.m3u8', kind: 'hls', title: '丁视频' }]);
+  var afterClear = storedIds();
+
+  // 5) 站点名（"主页 / X"）不算标题，要退回按域名生成的标签。
+  T.clear();
+  try {
+    document.title = '主页 / X';
+    var h1 = document.querySelector('h1');
+    if (h1) h1.textContent = '主页 / X';
+  } catch (e) {}
+  T.inject([{ url: 'https://video.twimg.com/x/abc.mp4', kind: 'file', title: '主页 / X' }]);
+  var generic = T.names();
+
+  // 6) 哈希式文件名（X 的 ext_tw_video_… 之类）同样当没名字，退回域名标签。
+  T.clear();
+  try { document.title = '主页 / X'; } catch (e) {}
+  T.inject([{ url: 'https://video.twimg.com/ext_tw_video/1823/pu/vid/avc1/720x1280/9bKq2mTx1R7vLp0z.mp4', kind: 'file' }]);
+  var hashed = T.names();
+
+  // 7) X 这类页面：og:title 是作者名（与 URL 某段同名），标题要退到 og:description。
+  T.clear();
+  function addMeta(prop, val) {
+    var el = document.querySelector('meta[property="' + prop + '"]');
+    if (!el) { el = document.createElement('meta'); el.setAttribute('property', prop); document.head.appendChild(el); }
+    el.setAttribute('content', val);
+  }
+  addMeta('og:title', 'test');
+  addMeta('og:description', '这个视频里有很长的说明文字 https://t.co/abc');
+  T.inject([{ url: 'https://video.twimg.com/ext_tw_video/9/x.mp4', kind: 'file' }]);
+  var handle = T.names();
+
+  // 8) 多标签页：旧快照里同 id 的副本没有时长，落盘合并不能把本页算出的时长冲掉。
+  T.clear();
+  var KEEP_URL = 'https://video.twimg.com/amplify_video/700000000000000001/pl/avc1/720x1280/m.m3u8';
+  T.inject([{ url: KEEP_URL, kind: 'hls', title: '时长合并' }]);
+  var live = T.stored();
+  var keepId = '';
+  (live || []).forEach(function (r) { if (r.url === KEEP_URL) keepId = r.id; });
+  function patchStored(fn) {
+    var arr = JSON.parse(localStorage.getItem('mms.queue.v1') || '[]');
+    arr = arr.map(function (r) { return r.id === keepId ? fn(r) : r; });
+    localStorage.setItem('mms.queue.v1', JSON.stringify(arr));
+  }
+  T.inject([{ url: 'https://cdn.example.com/e/index.m3u8', kind: 'hls', title: '戊视频' }]);
+  var arrNow = JSON.parse(localStorage.getItem('mms.queue.v1') || '[]');
+  arrNow.forEach(function (r) { if (r.id === keepId) { r.duration = 246.4; r.variants = [{ url: 'https://video.twimg.com/a.m3u8', resolution: '720x1280', bandwidth: 1 }]; } });
+  localStorage.setItem('mms.queue.v1', JSON.stringify(arrNow));
+  // 本页内存里的那份还没有时长，落盘时应当被存储里的更全版本补上。
+  T.inject([{ url: 'https://cdn.example.com/f/index.m3u8', kind: 'hls', title: '己视频' }]);
+  var merged = null;
+  T.stored().forEach(function (r) { if (r.id === keepId) merged = r; });
+
+  // 9) 同一条推文的多个档位分在两组条目里：任一条拿到标题，另一条也要跟上。
+  T.clear();
+  try {
+    var metas = document.querySelectorAll('meta[property^="og:"]');
+    for (var mi = 0; mi < metas.length; mi++) metas[mi].setAttribute('content', '');
+  } catch (e) {}
+  T.inject([
+    { url: 'https://video.twimg.com/amplify_video/700000000000000002/pl/avc1/720x1280/a.m3u8', kind: 'hls' },
+    { url: 'https://video.twimg.com/amplify_video/700000000000000002/pl/avc1/480x270/b.m3u8', kind: 'hls', title: '同组标题' }
+  ]);
+  T.share();
+  var group = T.names();
+
+  // 10) 导航标题（X 主页的 h1「你的主页时间线」）不算视频名。
+  T.clear();
+  try {
+    var metas2 = document.querySelectorAll('meta[property^="og:"]');
+    for (var mj = 0; mj < metas2.length; mj++) metas2[mj].setAttribute('content', '');
+    document.title = '主页 / X';
+    var h1b = document.querySelector('h1');
+    if (h1b) h1b.textContent = '你的主页时间线';
+  } catch (e) {}
+  T.inject([{ url: 'https://video.twimg.com/amplify_video/700000000000000003/pl/avc1/720x1280/c.m3u8', kind: 'hls' }]);
+  var nav = T.names();
+
+  // 11) 后台页已经跑完、前台内存里还停在「等待下载」：前台再落盘不能把完成状态顶回队列状态，
+  // 否则后台页下一轮轮询会把同一条再下一遍（真机上就是这么多出 (2).mp4 的）。
+  T.clear();
+  T.inject([{ url: 'https://cdn.example.com/g/index.m3u8', kind: 'hls', title: '重复下载' }]);
+  var dupId = '';
+  T.stored().forEach(function (r) { if (/\/g\//.test(r.url)) dupId = r.id; });
+  var doneAt = Date.now() + 5000;
+  var arrDup = JSON.parse(localStorage.getItem('mms.queue.v1') || '[]');
+  arrDup = arrDup.map(function (r) {
+    if (r.id !== dupId) return r;
+    r.want = 0;
+    r.dl = { state: 'done', done: 3, total: 3, bytes: 1024, error: '', saved: 'g.mp4', ts: doneAt };
+    return r;
+  });
+  localStorage.setItem('mms.queue.v1', JSON.stringify(arrDup));
+  T.inject([{ url: 'https://cdn.example.com/h/index.m3u8', kind: 'hls', title: '辛视频' }]);
+  var dupAfter = null;
+  T.stored().forEach(function (r) { if (r.id === dupId) dupAfter = r; });
+  var staleKept = !!T.adoptDl({ dl: { state: 'queued', ts: 1 }, dlDid: Date.now() + 10000 }, { dl: { state: 'downloading', ts: 5 }, want: 1 });
+
+  report({
+    ok: true,
+    dupState: dupAfter ? String(dupAfter.dl && dupAfter.dl.state) : 'missing',
+    dupWant: dupAfter ? Number(dupAfter.want) : -1,
+    staleAdopted: staleKept,
+    mergedDuration: merged ? merged.duration : -1,
+    mergedVariants: merged ? (merged.variants || []).length : -1,
+    groupNames: group.map(function (g) { return g.shown; }),
+    navName: nav.length ? nav[0].shown : '',
+    handleName: handle.length ? handle[0].shown : '',
+    afterA: afterA,
+    afterC: afterC,
+    afterClear: afterClear,
+    genericName: generic.length ? generic[0].shown : '',
+    genericRaw: generic.length ? generic[0].name : '',
+    hashedShown: hashed.length ? hashed[0].shown : '',
+    hashedRaw: hashed.length ? hashed[0].name : ''
+  });
+  } catch (err) {
+    var pre = document.createElement('pre');
+    pre.id = 'mms-report';
+    pre.textContent = 'REPORT ' + JSON.stringify({ ok: false, error: String(err && err.stack || err) });
+    document.body.appendChild(pre);
+  }
+}, 350);
+</script>
+</body>
+</html>
